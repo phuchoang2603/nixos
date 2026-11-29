@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 
@@ -9,8 +9,7 @@ const MAX_JOBS_PER_RUN = 3;
 const PARALLEL_AGENTS = 2;
 const PROJECT = join(homedir(), "repos/resume");
 const SKILLS_DIR = join(PROJECT, ".agents/skills");
-const MODEL = { instanceId: "phucxhoang", model: "gemini-4-hydrogen", options: [{ id: "thought_level", value: "low" }] };
-const FALLBACK_MODEL = { instanceId: "codex", model: "gpt-6.2-sol", options: [{ id: "reasoningEffort", value: "low" }] };
+const MODEL = { instanceId: "codex", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
 
 const JOB_MAIL =
   /application|applying|applied|interview|assessment|coding challenge|hackerrank|codility|hirevue|offer|candidate|recruit|talent|careers|next steps|greenhouse|lever\.co|ashbyhq|workday|icims|smartrecruiters|taleo|successfactors|jobvite|workable|ultipro/i;
@@ -27,17 +26,21 @@ const call = async (path, input) => {
   return result.value;
 };
 const tracker = (name, input) => call(`tools["job-applications"].${name}`, input);
+const syncVault = () =>
+  new Promise((resolve, reject) => {
+    try {
+      const file = join(process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`, "apply-vault-session");
+      const stat = statSync(file);
+      if (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0) throw new Error("Vault session permissions are invalid.");
+      const env = { ...process.env, BITWARDENCLI_APPDATA_DIR: join(homedir(), ".config/bitwarden-applications"), BW_SESSION: readFileSync(file, "utf8").trim() };
+      execFile("bw", ["sync"], { env, timeout: 30000 }, error => error ? reject(error) : resolve(true));
+    } catch (error) { reject(error); }
+  });
 const git = (args) =>
   new Promise((resolve, reject) => {
     execFile("git", ["-C", PROJECT, ...args], { timeout: 120000 }, (error, stdout) => (error ? reject(error) : resolve(stdout.trim())));
   });
-// NOTE: a retry is safe because the apply skill stops on any job that is no longer New, so work the first agent started is never repeated.
-const withFallback = (name, options) =>
-  Effect.gen(function* () {
-    const first = yield* agent.try(name, { ...options, model: MODEL });
-    if (first.outcome !== "failed") return first;
-    return yield* agent.try(`${name}-codex`, { ...options, model: FALLBACK_MODEL });
-  });
+const runAgent = (name, options) => agent.try(name, { ...options, model: MODEL });
 const task = (run) => Effect.tryPromise({ try: run, catch: (error) => error });
 
 const threadUrl = (thread) => {
@@ -140,7 +143,7 @@ const settleStuck = async () => {
 workflow(
   "apply",
   {
-    version: 13,
+    version: 15,
     payload: Schema.Struct({ scheduledAt: Schema.String, dryRun: Schema.optional(Schema.Boolean) }),
     triggers: [every("20 minutes")],
     concurrency: 1,
@@ -148,6 +151,9 @@ workflow(
   Effect.fn(function* (payload) {
     const stamp = payload.scheduledAt.slice(0, 16);
     yield* title(`Apply ${stamp}`);
+
+    const vault = yield* step.try("vault", { returns: Schema.Boolean }, task(syncVault));
+    if (vault.outcome === "failed") return yield* stop("Bitwarden vault is locked or unavailable");
 
     yield* step.try(
       "discover",
@@ -186,7 +192,7 @@ workflow(
     );
 
     if (mail.messages.length > 0) {
-      const sorted = yield* withFallback("mail", {
+      const sorted = yield* runAgent("mail", {
         project: PROJECT,
         title: `Mail: ${mail.messages.length} new`,
         brief: mailBrief(mail.messages),
@@ -206,7 +212,7 @@ workflow(
     const results = yield* Effect.all(
       queue.map((job) =>
         Effect.gen(function* () {
-          const result = yield* withFallback(`job-${job.id}`, {
+          const result = yield* runAgent(`job-${job.id}`, {
             project: PROJECT,
             title: `${job.company}: ${job.title}`.slice(0, 80),
             brief: applyBrief(job, payload.dryRun === true),

@@ -66,8 +66,8 @@ in
     Install.WantedBy = [ "default.target" ];
   };
 
-  # The apply workflow (see the job-applications app on Executor); T3 reloads the folder on change.
-  home.file.".t3/workflows/apply.ts" = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+  # NOTE: T3 caches modules by filename, so a changed workflow needs a new path to reload.
+  home.file.".t3/workflows/apply-${builtins.substring 0 12 (builtins.hashFile "sha256" ./t3-workflows/apply.ts)}.ts" = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
     source = ./t3-workflows/apply.ts;
   };
 }

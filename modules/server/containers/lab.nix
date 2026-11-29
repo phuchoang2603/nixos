@@ -33,8 +33,20 @@ in
       revision ? 1,
     }:
     let
+      dockerfilePath = builtins.path {
+        path = dockerfile;
+        name = "Dockerfile";
+      };
+      contextPath =
+        if context == null then
+          ""
+        else
+          builtins.path {
+            path = context;
+            name = "${name}-context";
+          };
       tag = builtins.substring 0 16 (
-        builtins.hashString "sha256" "${dockerfile}:${toString context}:${toString revision}"
+        builtins.hashString "sha256" "${dockerfilePath}:${contextPath}:${toString revision}"
       );
       image = "${name}:${tag}";
     in
@@ -60,7 +72,7 @@ in
         script = ''
           if ! docker image inspect ${lib.escapeShellArg image} > /dev/null 2>&1; then
             docker build --pull --no-cache -t ${lib.escapeShellArg image} ${
-              if context == null then "- < ${dockerfile}" else "-f ${dockerfile} ${context}"
+              if context == null then "- < ${dockerfilePath}" else "-f ${dockerfilePath} ${contextPath}"
             }
           fi
         '';

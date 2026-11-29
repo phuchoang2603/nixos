@@ -96,7 +96,13 @@ const scanMail = async (since) => {
     .map((mail) => ({ messageId: mail.messageId, from: mail.from, subject: mail.subject, date: mail.date, snippet: mail.snippet.slice(0, 300) }));
 };
 
-const loadQueue = async () => {
+const loadQueue = async (id) => {
+  if (id !== undefined) {
+    const { job, applicationsEnabled } = await tracker("get_application_job", { id });
+    return applicationsEnabled && job.status === "New"
+      ? [{ id: job.id, company: job.company, title: job.title }]
+      : [];
+  }
   const settings = await tracker("get_settings", {});
   if (!settings.applicationsEnabled) return [];
   const { items } = await tracker("list_jobs", { status: "New", limit: 100 });
@@ -126,25 +132,26 @@ const applyBrief = (job, dryRun) =>
     "When you finish, submit your result with the outcome and a one-line note.",
   ].join("\n");
 
-const settleStuck = async () => {
-  const stuck = (await tracker("active_applications", {})).filter((job) => job.application_outcome !== "Uncertain");
-  for (const job of stuck) {
-    await tracker("update_job", {
-      id: job.id,
-      version: job.version,
-      status: "Needs review",
-      note: "The agent ended before resolving this application; check its thread.",
-      evidence: "The workflow found the application still in progress after its agent failed; nothing was recorded as submitted.",
-    });
-  }
-  return stuck.length;
+const reconcileInterruptedApplication = async (id) => {
+  const { job } = await tracker("get_application_job", { id });
+  if (job.status !== "Applying" || job.application_outcome === "Uncertain") return false;
+  await tracker("mark_application_uncertain", {
+    id,
+    version: job.version,
+    note: "The agent ended before recording the outcome. Verify the employer portal before retrying.",
+  });
+  return true;
 };
 
 workflow(
   "apply",
   {
-    version: 15,
-    payload: Schema.Struct({ scheduledAt: Schema.String, dryRun: Schema.optional(Schema.Boolean) }),
+    version: 16,
+    payload: Schema.Struct({
+      scheduledAt: Schema.String,
+      dryRun: Schema.optional(Schema.Boolean),
+      jobId: Schema.optional(Schema.String),
+    }),
     triggers: [every("20 minutes")],
     concurrency: 1,
   },
@@ -155,13 +162,15 @@ workflow(
     const vault = yield* step.try("vault", { returns: Schema.Boolean }, task(syncVault));
     if (vault.outcome === "failed") return yield* stop("Bitwarden vault is locked or unavailable");
 
-    yield* step.try(
-      "discover",
-      { returns: Schema.Struct({ inserted: Schema.Number }) },
-      task(() => tracker("discover_jobs", { force: false })),
-    );
+    if (payload.jobId === undefined) {
+      yield* step.try(
+        "discover",
+        { returns: Schema.Struct({ inserted: Schema.Number }) },
+        task(() => tracker("discover_jobs", { force: false })),
+      );
+    }
 
-    const mail = yield* step(
+    const mail = payload.jobId === undefined ? yield* step(
       "mail-scan",
       { returns: Schema.Struct({ messages: Schema.Array(Message), checkedAt: Schema.Number }) },
       Effect.gen(function* () {
@@ -170,15 +179,15 @@ workflow(
         const checkedAt = Date.now();
         return { messages: yield* task(() => scanMail(since)), checkedAt };
       }),
-    );
-    const queue = yield* step("queue", { returns: Schema.Array(Job) }, task(loadQueue));
+    ) : null;
+    const queue = yield* step("queue", { returns: Schema.Array(Job) }, task(() => loadQueue(payload.jobId)));
 
     // NOTE: five minutes of overlap so mail arriving mid-scan is never missed; linked mail is skipped anyway.
-    const markChecked = step("mail-checked", { returns: Schema.Void }, lastChecked.set(mail.checkedAt - 5 * 60 * 1000));
+    const markChecked = mail && step("mail-checked", { returns: Schema.Void }, lastChecked.set(mail.checkedAt - 5 * 60 * 1000));
 
-    if (mail.messages.length === 0 && queue.length === 0) {
-      yield* markChecked;
-      return yield* skip("nothing to do");
+    if (!mail?.messages.length && queue.length === 0) {
+      if (markChecked) yield* markChecked;
+      return yield* skip(payload.jobId === undefined ? "nothing to do" : "the requested job is not queued");
     }
 
     yield* step(
@@ -191,7 +200,7 @@ workflow(
       }),
     );
 
-    if (mail.messages.length > 0) {
+    if (mail?.messages.length) {
       const sorted = yield* runAgent("mail", {
         project: PROJECT,
         title: `Mail: ${mail.messages.length} new`,
@@ -202,7 +211,7 @@ workflow(
       });
       if (sorted.outcome === "failed") return yield* stop("mail agent failed; the same messages are checked again next run");
     }
-    yield* markChecked;
+    if (markChecked) yield* markChecked;
 
     if (queue.length === 0) return yield* skip("mail sorted; no jobs to apply to");
     yield* title(`Apply ${stamp}: ${queue.length} jobs`);
@@ -217,7 +226,7 @@ workflow(
             title: `${job.company}: ${job.title}`.slice(0, 80),
             brief: applyBrief(job, payload.dryRun === true),
             returns: Outcome,
-                runtimeMode: "full-access",
+            runtimeMode: "full-access",
             timeout: "40 minutes",
           });
           if (result.thread) {
@@ -227,6 +236,13 @@ workflow(
               task(() => tracker("link_thread", { id: job.id, url: threadUrl(result.thread) })),
             );
           }
+          if (result.outcome === "failed") {
+            yield* step.try(
+              `reconcile-${job.id}`,
+              { returns: Schema.Boolean },
+              task(() => reconcileInterruptedApplication(job.id)),
+            );
+          }
           return result;
         }),
       ),
@@ -234,7 +250,6 @@ workflow(
     );
 
     const failed = results.filter((result) => result.outcome === "failed").length;
-    if (failed > 0) yield* step.try("settle", { returns: Schema.Number }, task(settleStuck));
     if (failed === results.length) return yield* stop(`all ${failed} agents failed`);
     return { jobs: queue.length, failed };
   }),

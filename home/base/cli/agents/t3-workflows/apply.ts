@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
 
 const { workflow, step, agent, stop, skip, title, every, store } = T3;
 
@@ -36,6 +37,18 @@ const syncVault = () =>
       execFile("bw", ["sync"], { env, timeout: 30000 }, error => error ? reject(error) : resolve(true));
     } catch (error) { reject(error); }
   });
+const waitForBrowser = async () => {
+  const deadline = Date.now() + 5 * 60 * 1000;
+  while (Date.now() < deadline) {
+    const ready = await fetch("http://127.0.0.1:9222/json/version", {
+      signal: AbortSignal.timeout(2000),
+    }).then(async (response) => response.ok && Boolean((await response.json()).webSocketDebuggerUrl))
+      .catch(() => false);
+    if (ready) return true;
+    await delay(5000);
+  }
+  return false;
+};
 const git = (args) =>
   new Promise((resolve, reject) => {
     execFile("git", ["-C", PROJECT, ...args], { timeout: 120000 }, (error, stdout) => (error ? reject(error) : resolve(stdout.trim())));
@@ -146,7 +159,7 @@ const reconcileInterruptedApplication = async (id) => {
 workflow(
   "apply",
   {
-    version: 16,
+    version: 17,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),
@@ -214,6 +227,8 @@ workflow(
     if (markChecked) yield* markChecked;
 
     if (queue.length === 0) return yield* skip("mail sorted; no jobs to apply to");
+    const browser = yield* step("browser", { returns: Schema.Boolean }, task(waitForBrowser));
+    if (!browser) return yield* stop("Shared Chrome did not become ready; applications remain queued");
     yield* title(`Apply ${stamp}: ${queue.length} jobs`);
 
     yield* step.try("sources", { returns: Schema.String }, task(() => git(["pull", "--ff-only"])));

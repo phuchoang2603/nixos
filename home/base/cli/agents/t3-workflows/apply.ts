@@ -1,5 +1,5 @@
 import { execFile } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
@@ -8,6 +8,8 @@ const { workflow, step, agent, stop, skip, title, every, store } = T3;
 
 const MAX_JOBS_PER_RUN = 3;
 const PARALLEL_AGENTS = 2;
+const VAULT_SERVER = "https://vaultwarden.phuchoang.sbs";
+const VAULT_CREDENTIALS = "/run/agenix/apply-vault.json";
 const PROJECT = join(homedir(), "repos/resume");
 const SKILLS_DIR = join(PROJECT, ".agents/skills");
 const MODEL = { instanceId: "codex", model: "gpt-6.1-terra", options: [{ id: "reasoningEffort", value: "medium" }] };
@@ -27,16 +29,76 @@ const call = async (path, input) => {
   return result.value;
 };
 const tracker = (name, input) => call(`tools["job-applications"].${name}`, input);
-const syncVault = () =>
+const runBitwarden = (args, env) =>
   new Promise((resolve, reject) => {
-    try {
-      const file = join(process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`, "apply-vault-session");
-      const stat = statSync(file);
-      if (stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0) throw new Error("Vault session permissions are invalid.");
-      const env = { ...process.env, BITWARDENCLI_APPDATA_DIR: join(homedir(), ".config/bitwarden-applications"), BW_SESSION: readFileSync(file, "utf8").trim() };
-      execFile("bw", ["sync"], { env, timeout: 30000 }, error => error ? reject(error) : resolve(true));
-    } catch (error) { reject(error); }
+    execFile("bw", args, { env, timeout: 30000 }, (error, stdout, stderr) => {
+      if (!error) return resolve(stdout.trim());
+      const authenticationFailed = /\b401\b|unauthorized|invalid_grant|invalid refresh token|not logged in/i.test(stderr);
+      reject(Object.assign(new Error(`Bitwarden ${args[0]} failed`), { authenticationFailed }));
+    });
   });
+const readPrivateFile = (file) => {
+  const stat = statSync(file);
+  if (!stat.isFile() || stat.uid !== process.getuid() || (stat.mode & 0o077) !== 0) {
+    throw new Error("Vault file must be private and owned by the workflow user");
+  }
+  return readFileSync(file, "utf8");
+};
+const syncVault = async () => {
+  const runtime = process.env.XDG_RUNTIME_DIR ?? `/run/user/${process.getuid()}`;
+  const sessionFile = join(runtime, "apply-vault-session");
+  const env = { ...process.env, BITWARDENCLI_APPDATA_DIR: join(homedir(), ".config/bitwarden-applications"), BW_SESSION: "" };
+  const status = async (sessionEnv) => JSON.parse(await runBitwarden(["status"], sessionEnv));
+  const syncUnlocked = async (sessionEnv) => {
+    const state = await status(sessionEnv);
+    if (state.status !== "unlocked" || state.serverUrl?.replace(/\/$/, "") !== VAULT_SERVER) {
+      throw new Error("Bitwarden vault is locked or configured for another server");
+    }
+    await runBitwarden(["sync"], sessionEnv);
+  };
+  if (existsSync(sessionFile)) {
+    const session = readPrivateFile(sessionFile).trim();
+    const reused = await syncUnlocked({ ...env, BW_SESSION: session }).then(() => true, () => false);
+    if (reused) return true;
+  }
+
+  const { clientId, clientSecret, password } = JSON.parse(readPrivateFile(VAULT_CREDENTIALS));
+  if (![clientId, clientSecret, password].every(value => typeof value === "string" && value.length > 0)) {
+    throw new Error("Bitwarden recovery credentials are incomplete");
+  }
+  const login = async () => {
+    await runBitwarden(["config", "server", VAULT_SERVER], env);
+    await runBitwarden(["login", "--apikey"], { ...env, BW_CLIENTID: clientId, BW_CLIENTSECRET: clientSecret });
+  };
+  const unlock = async () => {
+    const session = await runBitwarden(["unlock", "--raw", "--passwordenv", "BW_PASSWORD"], { ...env, BW_PASSWORD: password });
+    if (!session) throw new Error("Bitwarden did not return an unlock session");
+    await syncUnlocked({ ...env, BW_SESSION: session });
+    return session;
+  };
+  const state = await status(env);
+  if (state.status === "unauthenticated") {
+    await login();
+  } else if (state.serverUrl?.replace(/\/$/, "") !== VAULT_SERVER) {
+    throw new Error("Bitwarden is signed in to another server");
+  }
+  const session = await unlock().catch(async error => {
+    if (state.status === "unauthenticated" || !error.authenticationFailed) throw error;
+    await runBitwarden(["logout"], env);
+    await login();
+    return unlock();
+  });
+
+  const temp = mkdtempSync(join(runtime, "apply-vault-"));
+  try {
+    const pending = join(temp, "session");
+    writeFileSync(pending, session + "\n", { mode: 0o600, flag: "wx" });
+    renameSync(pending, sessionFile);
+  } finally {
+    rmSync(temp, { recursive: true, force: true });
+  }
+  return true;
+};
 const waitForBrowser = async () => {
   const deadline = Date.now() + 5 * 60 * 1000;
   while (Date.now() < deadline) {
@@ -159,7 +221,7 @@ const reconcileInterruptedApplication = async (id) => {
 workflow(
   "apply",
   {
-    version: 17,
+    version: 18,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),
@@ -171,9 +233,6 @@ workflow(
   Effect.fn(function* (payload) {
     const stamp = payload.scheduledAt.slice(0, 16);
     yield* title(`Apply ${stamp}`);
-
-    const vault = yield* step.try("vault", { returns: Schema.Boolean }, task(syncVault));
-    if (vault.outcome === "failed") return yield* stop("Bitwarden vault is locked or unavailable");
 
     if (payload.jobId === undefined) {
       yield* step.try(
@@ -227,6 +286,8 @@ workflow(
     if (markChecked) yield* markChecked;
 
     if (queue.length === 0) return yield* skip("mail sorted; no jobs to apply to");
+    const vault = yield* step.try("vault", { returns: Schema.Boolean }, task(syncVault));
+    if (vault.outcome === "failed") return yield* stop("Bitwarden vault recovery failed; applications remain queued");
     const browser = yield* step("browser", { returns: Schema.Boolean }, task(waitForBrowser));
     if (!browser) return yield* stop("Shared Chrome did not become ready; applications remain queued");
     yield* title(`Apply ${stamp}: ${queue.length} jobs`);

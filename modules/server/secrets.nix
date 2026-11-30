@@ -19,6 +19,12 @@
       file = ../../secrets/server + "/${file}";
     }
     ) (import ../../secrets/server/agenix-rules.nix))
-    { "proxmox-mcp.env".owner = user; }
+    {
+      "apply-vault.json" = {
+        owner = user;
+        mode = "0400";
+      };
+      "proxmox-mcp.env".owner = user;
+    }
   ];
 }

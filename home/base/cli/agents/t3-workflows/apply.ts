@@ -124,13 +124,17 @@ const git = (args) =>
   });
 // NOTE: a retry is safe because the apply skill stops on any job that is no longer New, so work an earlier agent started is never repeated.
 // NOTE: an agent that reports any outcome without writing to the tracker did no work (for example it lacked the browser tools), so the next model gets the job.
-const runAgent = (name, options, worked) =>
+const runAgent = (name, { brief, returns, timeout, ...launch }, worked, thread) =>
   Effect.gen(function* () {
+    const attempts = MODELS.map((model, index) => ({
+      label: index === 0 ? name : `${name}-${model.instanceId}`,
+      target: { ...launch, model },
+    }));
+    if (thread) attempts.unshift({ label: `${name}-continue`, target: { thread } });
     let result;
     let settled = false;
-    for (const [index, model] of MODELS.entries()) {
-      const label = index === 0 ? name : `${name}-${model.instanceId}`;
-      result = yield* agent.try(label, { ...options, model });
+    for (const { label, target } of attempts) {
+      result = yield* agent.try(label, { brief, returns, timeout, ...target });
       if (result.outcome === "failed") continue;
       settled = worked ? yield* step(`worked-${label}`, { returns: Schema.Boolean }, task(worked)) : true;
       if (settled) break;
@@ -139,9 +143,18 @@ const runAgent = (name, options, worked) =>
   });
 const task = (run) => Effect.tryPromise({ try: run, catch: (error) => error });
 
-const threadUrl = (thread) => {
+const threadUrlPrefix = () => {
   const environmentId = readFileSync(join(homedir(), ".t3/userdata/environment-id"), "utf8").trim();
-  return `https://app.t3.codes/${environmentId}/${typeof thread === "string" ? thread : (thread.threadId ?? thread.id)}`;
+  return `https://app.t3.codes/${environmentId}/`;
+};
+
+const findJobThread = async (id) => {
+  const { job } = await tracker("get_job", { id });
+  const prefix = threadUrlPrefix();
+  const link = job.thread_url;
+  if (!link?.startsWith(prefix)) return null;
+  const threadId = link.slice(prefix.length);
+  return /^workflow:[0-9a-f]{64}$/.test(threadId) ? { threadId } : null;
 };
 
 const Job = Schema.Struct({ id: Schema.String, company: Schema.String, title: Schema.String, version: Schema.Number });
@@ -250,7 +263,7 @@ const reconcileInterruptedApplication = async (id) => {
 workflow(
   "apply",
   {
-    version: 21,
+    version: 22,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),
@@ -326,6 +339,12 @@ workflow(
     const results = yield* Effect.all(
       queue.map((job) =>
         Effect.gen(function* () {
+          const prior = yield* step.try(
+            `thread-${job.id}`,
+            { returns: Schema.NullOr(Schema.Struct({ threadId: Schema.String })) },
+            task(() => findJobThread(job.id)),
+          );
+          const thread = prior.outcome === "done" ? prior.value : null;
           const { result, settled } = yield* runAgent(
             `job-${job.id}`,
             {
@@ -337,12 +356,13 @@ workflow(
               timeout: "40 minutes",
             },
             () => jobWorked(job),
+            thread,
           );
-          if (result.thread) {
+          if (result.thread && result.thread.threadId !== thread?.threadId && (settled || !thread)) {
             yield* step.try(
               `link-${job.id}`,
               { returns: Schema.Struct({ linked: Schema.Boolean }) },
-              task(() => tracker("link_thread", { id: job.id, url: threadUrl(result.thread) })),
+              task(() => tracker("link_thread", { id: job.id, url: threadUrlPrefix() + result.thread.threadId })),
             );
           }
           if (result.outcome === "failed") {

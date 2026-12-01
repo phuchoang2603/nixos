@@ -123,14 +123,19 @@ const git = (args) =>
     execFile("git", ["-C", PROJECT, ...args], { timeout: 120000 }, (error, stdout) => (error ? reject(error) : resolve(stdout.trim())));
   });
 // NOTE: a retry is safe because the apply skill stops on any job that is no longer New, so work an earlier agent started is never repeated.
-const runAgent = (name, options) =>
+// NOTE: an agent that reports any outcome without writing to the tracker did no work (for example it lacked the browser tools), so the next model gets the job.
+const runAgent = (name, options, worked) =>
   Effect.gen(function* () {
     let result;
+    let settled = false;
     for (const [index, model] of MODELS.entries()) {
-      result = yield* agent.try(index === 0 ? name : `${name}-${model.instanceId}`, { ...options, model });
-      if (result.outcome !== "failed") break;
+      const label = index === 0 ? name : `${name}-${model.instanceId}`;
+      result = yield* agent.try(label, { ...options, model });
+      if (result.outcome === "failed") continue;
+      settled = worked ? yield* step(`worked-${label}`, { returns: Schema.Boolean }, task(worked)) : true;
+      if (settled) break;
     }
-    return result;
+    return { result, settled };
   });
 const task = (run) => Effect.tryPromise({ try: run, catch: (error) => error });
 
@@ -139,7 +144,7 @@ const threadUrl = (thread) => {
   return `https://app.t3.codes/${environmentId}/${typeof thread === "string" ? thread : (thread.threadId ?? thread.id)}`;
 };
 
-const Job = Schema.Struct({ id: Schema.String, company: Schema.String, title: Schema.String });
+const Job = Schema.Struct({ id: Schema.String, company: Schema.String, title: Schema.String, version: Schema.Number });
 const Message = Schema.Struct({
   messageId: Schema.String,
   from: Schema.String,
@@ -191,7 +196,7 @@ const loadQueue = async (id) => {
   if (id !== undefined) {
     const { job, applicationsEnabled } = await tracker("get_application_job", { id });
     return applicationsEnabled && job.status === "New"
-      ? [{ id: job.id, company: job.company, title: job.title }]
+      ? [{ id: job.id, company: job.company, title: job.title, version: job.version }]
       : [];
   }
   const settings = await tracker("get_settings", {});
@@ -202,8 +207,15 @@ const loadQueue = async (id) => {
   return items
     .sort(pastedFirst)
     .slice(0, MAX_JOBS_PER_RUN)
-    .map((job) => ({ id: job.id, company: job.company, title: job.title }));
+    .map((job) => ({ id: job.id, company: job.company, title: job.title, version: job.version }));
 };
+
+// NOTE: an unreadable tracker counts as worked so a failed read never hands a possibly applied job to another agent.
+const jobWorked = (job) =>
+  tracker("get_application_job", { id: job.id }).then(
+    ({ job: current }) => current.version !== job.version,
+    () => true,
+  );
 
 const mailBrief = (messages) =>
   [
@@ -237,7 +249,7 @@ const reconcileInterruptedApplication = async (id) => {
 workflow(
   "apply",
   {
-    version: 19,
+    version: 20,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),
@@ -289,7 +301,7 @@ workflow(
     );
 
     if (mail?.messages.length) {
-      const sorted = yield* runAgent("mail", {
+      const { result: sorted } = yield* runAgent("mail", {
         project: PROJECT,
         title: `Mail: ${mail.messages.length} new`,
         brief: mailBrief(mail.messages),
@@ -313,14 +325,18 @@ workflow(
     const results = yield* Effect.all(
       queue.map((job) =>
         Effect.gen(function* () {
-          const result = yield* runAgent(`job-${job.id}`, {
-            project: PROJECT,
-            title: `${job.company}: ${job.title}`.slice(0, 80),
-            brief: applyBrief(job, payload.dryRun === true),
-            returns: Outcome,
-            runtimeMode: "full-access",
-            timeout: "40 minutes",
-          });
+          const { result, settled } = yield* runAgent(
+            `job-${job.id}`,
+            {
+              project: PROJECT,
+              title: `${job.company}: ${job.title}`.slice(0, 80),
+              brief: applyBrief(job, payload.dryRun === true),
+              returns: Outcome,
+              runtimeMode: "full-access",
+              timeout: "40 minutes",
+            },
+            () => jobWorked(job),
+          );
           if (result.thread) {
             yield* step.try(
               `link-${job.id}`,
@@ -335,13 +351,13 @@ workflow(
               task(() => reconcileInterruptedApplication(job.id)),
             );
           }
-          return result;
+          return result.outcome === "failed" || !settled;
         }),
       ),
       { concurrency: PARALLEL_AGENTS },
     );
 
-    const failed = results.filter((result) => result.outcome === "failed").length;
+    const failed = results.filter(Boolean).length;
     if (failed === results.length) return yield* stop(`all ${failed} agents failed`);
     return { jobs: queue.length, failed };
   }),

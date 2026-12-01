@@ -10,5 +10,6 @@ RUN apt-get update \
     && apt-get purge -y --auto-remove curl gnupg \
     && rm -rf /var/lib/apt/lists/*
 
+COPY chrome-policy.json /etc/opt/chrome/policies/managed/capsolver.json
 COPY entrypoint.sh /entrypoint.sh
 ENTRYPOINT ["/entrypoint.sh"]

@@ -227,6 +227,7 @@ const mailBrief = (messages) =>
 const applyBrief = (job, dryRun) =>
   [
     `Use the \`apply\` skill (read .agents/skills/apply/SKILL.md first) for exactly one job: ${job.id} (${job.company}, ${job.title}).`,
+    "Before starting an application, check the employer's posted base pay for the applicable role and location. Close internships that pay less than $20 USD/hour and record the posted pay and source in the tracker. For a range, close only if its upper end is below $20/hour. Continue screening if the pay is undisclosed or cannot be reliably expressed as an hourly rate.",
     "Other agents are working other jobs in parallel. Do not touch any other job, queue or browser tab.",
     "Drive the browser with the Playwright MCP tools in your own new tab, never the T3 preview tools. It is a shared Chrome that is already signed in.",
     dryRun
@@ -249,7 +250,7 @@ const reconcileInterruptedApplication = async (id) => {
 workflow(
   "apply",
   {
-    version: 20,
+    version: 21,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),

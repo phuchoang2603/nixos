@@ -17,7 +17,7 @@ in
     inherit (build) image;
     pull = "never";
     volumes = [ "${data}/profile:/profile:rw" ];
-    # NOTE: Both ports expose a browser logged into job portals with no authentication, so they stay on loopback; reach noVNC (6080) over an SSH tunnel.
+    # NOTE: Both ports expose a browser logged into job portals with no authentication, so they stay on loopback; reach the KasmVNC web client (6080) through the Access-protected tunnel.
     ports = [
       "127.0.0.1:9222:9222"
       "127.0.0.1:6080:6080"

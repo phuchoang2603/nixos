@@ -158,7 +158,13 @@ const findJobThread = async (id) => {
   return /^workflow:[0-9a-f]{64}$/.test(threadId) ? { threadId } : null;
 };
 
-const Job = Schema.Struct({ id: Schema.String, company: Schema.String, title: Schema.String, version: Schema.Number });
+const Job = Schema.Struct({
+  id: Schema.String,
+  company: Schema.String,
+  title: Schema.String,
+  version: Schema.Number,
+  stalePostedAt: Schema.NullOr(Schema.String),
+});
 const Message = Schema.Struct({
   messageId: Schema.String,
   from: Schema.String,
@@ -228,30 +234,19 @@ const stalePosting = (job, cutoff) =>
   !job.eligibility_evidence?.startsWith("Added by the user from a pasted link") &&
   !job.note?.startsWith("Reviewed: keep");
 
-const closeStalePosting = (job) => tracker("update_job", {
-  id: job.id,
-  version: job.version,
-  status: "Closed",
-  note: "Stale: posted more than 24 hours ago.",
-  evidence: `Listing posting date: ${new Date(job.posted_at * 1000).toISOString()}.`,
-});
-
-const loadQueue = async (id, dryRun) => {
+const loadQueue = async (id) => {
   const cutoff = Date.now() / 1000 - MAX_POST_AGE_SECONDS;
-  const items = await findQueuedJobs(id);
-  const queue = [];
-  for (const job of items) {
-    if (stalePosting(job, cutoff)) {
-      if (!dryRun) await closeStalePosting(job);
-    } else {
-      queue.push(job);
-    }
-  }
   const screenedFirst = (a, b) => Number(Boolean(b.eligibility_evidence)) - Number(Boolean(a.eligibility_evidence)) || a.created_at - b.created_at;
-  return queue
+  return (await findQueuedJobs(id))
     .sort(screenedFirst)
     .slice(0, MAX_JOBS_PER_RUN)
-    .map((job) => ({ id: job.id, company: job.company, title: job.title, version: job.version }));
+    .map((job) => ({
+      id: job.id,
+      company: job.company,
+      title: job.title,
+      version: job.version,
+      stalePostedAt: stalePosting(job, cutoff) ? new Date(job.posted_at * 1000).toISOString() : null,
+    }));
 };
 
 // NOTE: an unreadable tracker counts as worked so a failed read never hands a possibly applied job to another agent.
@@ -271,6 +266,9 @@ const mailBrief = (messages) =>
 const applyBrief = (job, dryRun) =>
   [
     `Use the \`apply\` skill (read .agents/skills/apply/SKILL.md first) for exactly one job: ${job.id} (${job.company}, ${job.title}).`,
+    ...(job.stalePostedAt ? [
+      `The listing was posted on ${job.stalePostedAt}, more than 24 hours ago. After checking the current tracker state, apply the skill's large-employer exception to this posting date, even if the job was added to the tracker recently or already has eligibility evidence. Keep screening widely known large employers. For other employers, ${dryRun ? 'report dry_run and stop without changing the tracker' : 'close the New job with update_job, record the posting date as evidence, and report closed'} before opening its application. Honor any new manual keep decision in the tracker.`,
+    ] : []),
     "Before starting an application, check the employer's posted base pay for the applicable role and location. Close internships that pay less than $20 USD/hour and record the posted pay and source in the tracker. For a range, close only if its upper end is below $20/hour. Continue screening if the pay is undisclosed or cannot be reliably expressed as an hourly rate.",
     "Other agents are working other jobs in parallel. Do not touch any other job, queue or browser tab.",
     "Drive the browser with the Playwright MCP tools in your own new tab, never the T3 preview tools. It is a shared Chrome that is already signed in.",
@@ -294,7 +292,7 @@ const reconcileInterruptedApplication = async (id) => {
 workflow(
   "apply",
   {
-    version: 23,
+    version: 24,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),
@@ -325,7 +323,7 @@ workflow(
         return { messages: yield* task(() => scanMail(since)), checkedAt };
       }),
     ) : null;
-    const queue = yield* step("queue", { returns: Schema.Array(Job) }, task(() => loadQueue(payload.jobId, payload.dryRun)));
+    const queue = yield* step("queue", { returns: Schema.Array(Job) }, task(() => loadQueue(payload.jobId)));
 
     // NOTE: five minutes of overlap so mail arriving mid-scan is never missed; linked mail is skipped anyway.
     const markChecked = mail && step("mail-checked", { returns: Schema.Void }, lastChecked.set(mail.checkedAt - 5 * 60 * 1000));

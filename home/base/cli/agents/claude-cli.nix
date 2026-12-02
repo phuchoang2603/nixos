@@ -18,13 +18,13 @@ let
   platforms = {
     x86_64-linux = {
       releasePlatform = "linux-x64";
-      version = "2.1.333";
-      hash = "e1451a77c54da2a4e6d20a166b2b578188f96befd1c705eb9b4953db87ac66d0";
+      version = "2.1.334";
+      hash = "161135d81b11f9990c30b45f3d7875142000f712992c72c3718469b6f99488bc";
     };
     aarch64-darwin = {
       releasePlatform = "darwin-arm64";
-      version = "2.1.333";
-      hash = "bcfae72f43b8b115b61a58087e2253bc959f9b0af30f839cdce43558958e5664";
+      version = "2.1.334";
+      hash = "f3e60680bded36e66e7c3fa660a9f4497d0d04c3d635e589bd064cc8659c46aa";
     };
   };
 

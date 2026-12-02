@@ -1,4 +1,4 @@
-{ lab, ... }:
+{ lab, lib, ... }:
 
 let
   data = "${lab.appdata}/apply-browser";
@@ -12,6 +12,7 @@ in
   systemd.tmpfiles.rules = [ "d ${data}/profile 0700 root root -" ];
 
   systemd.services.apply-browser-image = build.service;
+  systemd.services.docker-apply-browser.serviceConfig.Restart = lib.mkForce "always";
 
   virtualisation.oci-containers.containers.apply-browser = lab.mkContainer {
     inherit (build) image;

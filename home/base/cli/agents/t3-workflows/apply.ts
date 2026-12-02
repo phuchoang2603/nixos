@@ -8,6 +8,7 @@ const { workflow, step, agent, stop, skip, title, every, store } = T3;
 
 const MAX_JOBS_PER_RUN = 3;
 const PARALLEL_AGENTS = 2;
+const MAX_POST_AGE_SECONDS = 24 * 60 * 60;
 const VAULT_SERVER = "https://vaultwarden.phuchoang.sbs";
 const VAULT_CREDENTIALS = "/run/agenix/apply-vault.json";
 const PROJECT = join(homedir(), "repos/resume");
@@ -205,20 +206,50 @@ const scanMail = async (since) => {
     .map((mail) => ({ messageId: mail.messageId, from: mail.from, subject: mail.subject, date: mail.date, snippet: mail.snippet.slice(0, 300) }));
 };
 
-const loadQueue = async (id) => {
+const findQueuedJobs = async (id) => {
   if (id !== undefined) {
-    const { job, applicationsEnabled } = await tracker("get_application_job", { id });
-    return applicationsEnabled && job.status === "New"
-      ? [{ id: job.id, company: job.company, title: job.title, version: job.version }]
-      : [];
+    const { job, applicationsEnabled } = await tracker("get_job", { id });
+    return applicationsEnabled && job.status === "New" ? [job] : [];
   }
   const settings = await tracker("get_settings", {});
   if (!settings.applicationsEnabled) return [];
-  const { items } = await tracker("list_jobs", { status: "New", limit: 100 });
-  // NOTE: jobs with eligibility evidence are pasted links, which go first.
-  const pastedFirst = (a, b) => Number(Boolean(b.eligibility_evidence)) - Number(Boolean(a.eligibility_evidence)) || a.created_at - b.created_at;
-  return items
-    .sort(pastedFirst)
+  const jobs = [];
+  let cursor;
+  do {
+    const page = await tracker("list_jobs", { status: "New", limit: 100, cursor });
+    jobs.push(...page.items);
+    cursor = page.nextCursor;
+  } while (cursor);
+  return jobs;
+};
+
+const stalePosting = (job, cutoff) =>
+  Number.isFinite(job.posted_at) && job.posted_at > 0 && job.posted_at < cutoff &&
+  !job.eligibility_evidence?.startsWith("Added by the user from a pasted link") &&
+  !job.note?.startsWith("Reviewed: keep");
+
+const closeStalePosting = (job) => tracker("update_job", {
+  id: job.id,
+  version: job.version,
+  status: "Closed",
+  note: "Stale: posted more than 24 hours ago.",
+  evidence: `Listing posting date: ${new Date(job.posted_at * 1000).toISOString()}.`,
+});
+
+const loadQueue = async (id, dryRun) => {
+  const cutoff = Date.now() / 1000 - MAX_POST_AGE_SECONDS;
+  const items = await findQueuedJobs(id);
+  const queue = [];
+  for (const job of items) {
+    if (stalePosting(job, cutoff)) {
+      if (!dryRun) await closeStalePosting(job);
+    } else {
+      queue.push(job);
+    }
+  }
+  const screenedFirst = (a, b) => Number(Boolean(b.eligibility_evidence)) - Number(Boolean(a.eligibility_evidence)) || a.created_at - b.created_at;
+  return queue
+    .sort(screenedFirst)
     .slice(0, MAX_JOBS_PER_RUN)
     .map((job) => ({ id: job.id, company: job.company, title: job.title, version: job.version }));
 };
@@ -263,7 +294,7 @@ const reconcileInterruptedApplication = async (id) => {
 workflow(
   "apply",
   {
-    version: 22,
+    version: 23,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),
@@ -294,7 +325,7 @@ workflow(
         return { messages: yield* task(() => scanMail(since)), checkedAt };
       }),
     ) : null;
-    const queue = yield* step("queue", { returns: Schema.Array(Job) }, task(() => loadQueue(payload.jobId)));
+    const queue = yield* step("queue", { returns: Schema.Array(Job) }, task(() => loadQueue(payload.jobId, payload.dryRun)));
 
     // NOTE: five minutes of overlap so mail arriving mid-scan is never missed; linked mail is skipped anyway.
     const markChecked = mail && step("mail-checked", { returns: Schema.Void }, lastChecked.set(mail.checkedAt - 5 * 60 * 1000));

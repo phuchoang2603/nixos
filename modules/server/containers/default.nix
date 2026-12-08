@@ -8,6 +8,7 @@
     ./cloudflared.nix
     ./cliproxyapi.nix
     ./apply-browser.nix
+    ./apply-tracker.nix
   ];
 
   _module.args.lab = import ./lab.nix { inherit lib pkgs; };

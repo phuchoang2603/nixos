@@ -6,4 +6,5 @@ rec {
   domain = "home.phuchoang.sbs";
   tz = "America/New_York";
   proxyNetwork = "proxy";
+  applyTrackerSocket = "/run/apply-tracker/api.sock";
 }

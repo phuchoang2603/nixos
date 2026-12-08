@@ -65,14 +65,4 @@ in
     };
     Install.WantedBy = [ "default.target" ];
   };
-
-  # NOTE: T3 watches the directory inode. Keep it in place when Home Manager replaces a workflow link.
-  home.file.".t3/workflows/.keep" = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-    text = "";
-  };
-
-  # NOTE: T3 caches modules by filename, so a changed workflow needs a new path to reload.
-  home.file.".t3/workflows/apply-${builtins.substring 0 12 (builtins.hashFile "sha256" ./t3-workflows/apply.ts)}.ts" = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
-    source = ./t3-workflows/apply.ts;
-  };
 }

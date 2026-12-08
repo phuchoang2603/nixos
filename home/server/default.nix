@@ -18,7 +18,10 @@ let
   };
 in
 {
-  imports = [ ../base/cli.nix ];
+  imports = [
+    ../base/cli.nix
+    ./apply-workflow.nix
+  ];
 
   programs.mcp.servers.proxmox.command = lib.getExe proxmoxMcp;
 
@@ -28,6 +31,8 @@ in
       "--cdp-endpoint"
       "http://127.0.0.1:9222"
       "--allow-unrestricted-file-access"
+      "--output-dir"
+      "/tmp/playwright-mcp"
     ];
   };
 }

@@ -8,6 +8,7 @@ let
     "cloudflared.env"
     "karakeep.env"
     "proxmox-mcp.env"
+    "restic.password"
     "terraform-agent.env"
     "traefik.env"
     "truenas-mcp.env"

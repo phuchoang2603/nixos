@@ -26,6 +26,7 @@ Web names below use `.home.phuchoang.sbs`.
 | `modules/server/docker.nix` | Docker daemon, network, and startup dependencies |
 | `modules/server/lib.nix` | Shared NAS address, paths, and domain |
 | `modules/server/storage.nix` | NFS media mount |
+| `modules/server/backup.nix` | Nightly restic backup of `/var/lib/appdata` to the TrueNAS `backup` dataset |
 | `secrets/server/*.age` | Static encrypted environment files |
 | `/var/lib/appdata/<app>/` | Persistent application data and databases on the server disk |
 | `/run/agenix/` | Root-readable decrypted environment files in RAM |

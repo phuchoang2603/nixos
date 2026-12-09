@@ -2,6 +2,7 @@ rec {
   nfsServer = "10.69.1.102";
   appdata = "/var/lib/appdata";
   media = "/mnt/storage/media";
+  backup = "/mnt/storage/backup";
   secrets = "/run/agenix";
   domain = "home.phuchoang.sbs";
   tz = "America/New_York";

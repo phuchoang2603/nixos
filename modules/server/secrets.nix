@@ -25,6 +25,7 @@
         mode = "0400";
       };
       "proxmox-mcp.env".owner = user;
+      "truenas-mcp.env".owner = user;
     }
   ];
 }

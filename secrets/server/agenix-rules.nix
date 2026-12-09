@@ -10,6 +10,7 @@ let
     "proxmox-mcp.env"
     "terraform-agent.env"
     "traefik.env"
+    "truenas-mcp.env"
     "vaultwarden.env"
   ];
 in

@@ -16,6 +16,32 @@ let
         ghcr.io/ry-ops/proxmox-mcp-server:latest
     '';
   };
+
+  truenasMcpConfig = pkgs.writeText "truenas-mcp-config.json" (
+    builtins.toJSON {
+      systems = [
+        {
+          name = "truenas";
+          host = "10.69.1.102";
+          username = "truenas_admin";
+          apiKeyEnv = "TRUENAS_API_KEY";
+          allowSelfSigned = true;
+        }
+      ];
+    }
+  );
+
+  truenasMcp = pkgs.writeShellApplication {
+    name = "truenas-mcp";
+    runtimeInputs = [ pkgs.nodejs ];
+    text = ''
+      set -a
+      # shellcheck source=/dev/null
+      . /run/agenix/truenas-mcp.env
+      set +a
+      exec npx -y @truenas/mcp@0.1.12 --config ${truenasMcpConfig}
+    '';
+  };
 in
 {
   imports = [
@@ -24,6 +50,7 @@ in
   ];
 
   programs.mcp.servers.proxmox.command = lib.getExe proxmoxMcp;
+  programs.mcp.servers.truenas.command = lib.getExe truenasMcp;
 
   programs.mcp.servers.playwright = {
     command = lib.getExe pkgs.playwright-mcp;

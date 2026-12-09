@@ -25,13 +25,13 @@ Web names below use `.home.phuchoang.sbs`.
 | `modules/server/containers/lab.nix` | Shared container and image helpers |
 | `modules/server/docker.nix` | Docker daemon, network, and startup dependencies |
 | `modules/server/lib.nix` | Shared NAS address, paths, and domain |
-| `modules/server/storage.nix` | iSCSI and NFS mounts |
+| `modules/server/storage.nix` | NFS media mount |
 | `secrets/server/*.age` | Static encrypted environment files |
-| `/mnt/storage/container/<app>/` | Persistent application data and databases on iSCSI |
+| `/var/lib/appdata/<app>/` | Persistent application data and databases on the server disk |
 | `/run/agenix/` | Root-readable decrypted environment files in RAM |
 
 Containers wait for their required mounts. Application directories are created
-automatically on the mounted disk. Docker images remain on the host disk.
+automatically under `/var/lib/appdata`. Docker images remain on the host disk.
 Application-managed tokens and credentials remain in persistent app data.
 
 ## Check and restart

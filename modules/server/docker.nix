@@ -23,13 +23,14 @@ in
 
   virtualisation.oci-containers.backend = "docker";
 
+  systemd.tmpfiles.rules = [ "d ${appdata} 0755 root root -" ];
+
   systemd.services = {
     docker-network-proxy = {
       description = "Prepare Docker ${proxyNetwork} network and application directories";
       wantedBy = [ "multi-user.target" ];
       after = [ "docker.service" ];
       requires = [ "docker.service" ];
-      unitConfig.RequiresMountsFor = [ appdata ];
       preStart = "${pkgs.systemd}/bin/systemd-tmpfiles --create --prefix=${appdata}";
       path = [ pkgs.docker ];
       serviceConfig = {

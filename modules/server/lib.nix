@@ -1,6 +1,6 @@
 rec {
   nfsServer = "10.69.1.102";
-  appdata = "/mnt/storage/container";
+  appdata = "/var/lib/appdata";
   media = "/mnt/storage/media";
   secrets = "/run/agenix";
   domain = "home.phuchoang.sbs";

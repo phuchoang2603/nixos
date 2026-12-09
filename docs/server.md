@@ -37,10 +37,8 @@ If the network interface is not `ens18`, update that name in
 
 ### NAS storage
 
-Reuse the existing TrueNAS LUN and media export; NixOS connects and mounts them
-automatically. Only one server may use the LUN at a time.
-
-For a new LUN, complete [NAS disk setup](server-storage.md) before continuing.
+Reuse the existing TrueNAS media export; NixOS mounts it automatically.
+Application data lives on the server disk under `/var/lib/appdata`.
 
 ### Boot decryption
 

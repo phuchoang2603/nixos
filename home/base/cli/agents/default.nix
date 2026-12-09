@@ -7,6 +7,7 @@ let
 in
 {
   imports = [
+    ./agy.nix
     ./claude.nix
     ./codex.nix
     ./t3code.nix
@@ -31,6 +32,10 @@ in
   };
 
   # Shared Skills
+  programs.agy = {
+    enable = true;
+    skills = agentSkills;
+  };
   programs.codex.skills = agentSkills;
   programs.claude-code.skills = agentSkills;
 

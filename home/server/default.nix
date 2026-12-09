@@ -1,9 +1,4 @@
-{
-  config,
-  lib,
-  pkgs,
-  ...
-}:
+{ lib, pkgs, ... }:
 
 let
   proxmoxMcp = pkgs.writeShellApplication {
@@ -39,13 +34,5 @@ in
       "--output-dir"
       "/tmp/playwright-mcp"
     ];
-  };
-
-  # NOTE: both T3 Antigravity instances symlink their mcp_config.json to this global file.
-  home.file.".gemini/config/mcp_config.json".text = builtins.toJSON {
-    mcpServers = lib.mapAttrs (_: server: {
-      inherit (server) command;
-      args = server.args or [ ];
-    }) config.programs.mcp.servers;
   };
 }

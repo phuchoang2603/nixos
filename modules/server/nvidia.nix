@@ -1,12 +1,16 @@
-{ config, ... }:
+{ config, lib, ... }:
 
 {
-  services.xserver.videoDrivers = [ "nvidia" ];
+  options.my.nvidia.enable = lib.mkEnableOption "the NVIDIA GPU driver";
 
-  hardware.nvidia = {
-    open = true;
-    nvidiaSettings = false;
-    package = config.boot.kernelPackages.nvidiaPackages.stable;
-    modesetting.enable = true;
+  config = lib.mkIf config.my.nvidia.enable {
+    services.xserver.videoDrivers = [ "nvidia" ];
+
+    hardware.nvidia = {
+      open = true;
+      nvidiaSettings = false;
+      package = config.boot.kernelPackages.nvidiaPackages.stable;
+      modesetting.enable = true;
+    };
   };
 }

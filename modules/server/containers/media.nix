@@ -76,6 +76,13 @@ in
           allowedUDPPorts = [ 6881 ];
         };
       }
+      {
+        virtualisation.oci-containers.containers.flaresolverr = lab.mkContainer {
+          image = "ghcr.io/flaresolverr/flaresolverr:latest";
+          environment.LOG_LEVEL = "info";
+          extraOptions = [ "--memory=1g" ];
+        };
+      }
     ]
   );
 }

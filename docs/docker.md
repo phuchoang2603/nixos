@@ -25,7 +25,7 @@ Web names below use `.home.phuchoang.sbs`.
 | `modules/server/containers/lab.nix` | Shared container and image helpers |
 | `modules/server/docker.nix` | Docker daemon, network, and startup dependencies |
 | `modules/server/lib.nix` | Shared NAS address, paths, and domain |
-| `modules/server/containers/media.nix` | Jellyfin, qBittorrent, Prowlarr, Radarr, Sonarr and Lidarr |
+| `modules/server/containers/media.nix` | Jellyfin, qBittorrent, Prowlarr, Radarr, Sonarr, Lidarr and FlareSolverr |
 | `modules/server/containers/aerofoil.nix` | AeroFoil Switch library server, reading the NAS `iso/Switch` folder |
 | `modules/server/storage.nix` | NFS media and iso mounts |
 | `modules/server/backup.nix` | Nightly restic backup of `/var/lib/appdata` to the TrueNAS `backup` dataset |

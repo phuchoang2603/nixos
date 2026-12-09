@@ -14,6 +14,8 @@ in
     ];
   };
 
+  systemd.services.restic-backups-appdata.unitConfig.RequiresMountsFor = [ backup ];
+
   services.restic.backups.appdata = {
     repository = "${backup}/restic";
     passwordFile = config.age.secrets."restic.password".path;

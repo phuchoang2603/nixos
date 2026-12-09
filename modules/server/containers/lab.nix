@@ -4,6 +4,7 @@ let
   inherit (import ../lib.nix)
     appdata
     media
+    iso
     secrets
     domain
     tz
@@ -14,6 +15,7 @@ in
   inherit
     appdata
     media
+    iso
     secrets
     domain
     tz

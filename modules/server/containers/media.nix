@@ -7,6 +7,7 @@ let
       port,
       dataAccess ? "rw",
       environment ? { },
+      environmentFiles ? [ ],
       ports ? [ ],
     }:
     {
@@ -14,7 +15,7 @@ let
 
       virtualisation.oci-containers.containers.${name} = lab.mkContainer {
         image = "lscr.io/linuxserver/${name}:latest";
-        inherit ports;
+        inherit ports environmentFiles;
         volumes = [
           "${lab.appdata}/${name}:/config:rw"
         ]
@@ -56,10 +57,12 @@ in
       {
         name = "radarr";
         port = 7878;
+        environmentFiles = [ "${lab.secrets}/radarr.env" ];
       }
       {
         name = "sonarr";
         port = 8989;
+        environmentFiles = [ "${lab.secrets}/sonarr.env" ];
       }
       {
         name = "lidarr";

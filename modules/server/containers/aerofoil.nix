@@ -17,9 +17,12 @@ in
       "${data}/config:/app/config:rw"
       "${data}/data:/app/data:rw"
     ];
+    environmentFiles = [ "${lab.secrets}/aerofoil.env" ];
     environment = {
       PUID = "1000";
       PGID = "1000";
+      AEROFOIL_TRUST_PROXY_HEADERS = "true";
+      AEROFOIL_TRUSTED_PROXIES = "172.16.0.0/12";
     };
     traefik = {
       name = "aerofoil";

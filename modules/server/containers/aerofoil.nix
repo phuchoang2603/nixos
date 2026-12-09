@@ -14,6 +14,7 @@ in
     image = "luketanti/aerofoil:latest";
     volumes = [
       "${lab.iso}/Switch:/games:rw"
+      "${lab.media}/downloads/torrents/aerofoil:/data/downloads/torrents/aerofoil:rw"
       "${data}/config:/app/config:rw"
       "${data}/data:/app/data:rw"
     ];

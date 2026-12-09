@@ -27,7 +27,7 @@ Web names below use `.home.phuchoang.sbs`.
 | `modules/server/lib.nix` | Shared NAS address, paths, and domain |
 | `modules/server/containers/media.nix` | Jellyfin, qBittorrent, Prowlarr, Radarr, Sonarr and Lidarr |
 | `modules/server/containers/aerofoil.nix` | AeroFoil Switch library server, reading the NAS `iso/Switch` folder |
-| `modules/server/storage.nix` | NFS media mount and read-only iso mount |
+| `modules/server/storage.nix` | NFS media and iso mounts |
 | `modules/server/backup.nix` | Nightly restic backup of `/var/lib/appdata` to the TrueNAS `backup` dataset |
 | `secrets/server/*.age` | Static encrypted environment files |
 | `/var/lib/appdata/<app>/` | Persistent application data and databases on the server disk |

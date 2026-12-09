@@ -2,19 +2,18 @@
 
 let
   inherit (import ./lib.nix) nfsServer media iso;
-  mkNfs = path: options: {
+  mkNfs = path: {
     device = "${nfsServer}:${path}";
     fsType = "nfs";
     options = [
       "nofail"
       "x-systemd.automount"
-    ]
-    ++ options;
+    ];
   };
 in
 {
   fileSystems = {
-    ${media} = mkNfs media [ ];
-    ${iso} = mkNfs iso [ "ro" ];
+    ${media} = mkNfs media;
+    ${iso} = mkNfs iso;
   };
 }

@@ -13,7 +13,7 @@ in
   virtualisation.oci-containers.containers.aerofoil = lab.mkContainer {
     image = "luketanti/aerofoil:latest";
     volumes = [
-      "${lab.iso}/Switch:/games:ro"
+      "${lab.iso}/Switch:/games:rw"
       "${data}/config:/app/config:rw"
       "${data}/data:/app/data:rw"
     ];

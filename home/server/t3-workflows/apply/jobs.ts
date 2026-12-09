@@ -33,11 +33,13 @@ const priorThread = async (id) => {
 };
 
 // NOTE: an unreadable tracker counts as worked so a failed read never hands a possibly applied job to another agent.
-const jobWorked = (job) =>
-  tracker("get_job", { id: job.id }).then(
-    ({ job: current }) => current.version !== job.version,
-    () => true,
-  );
+const jobWorked = (job, dryRun) => () =>
+  dryRun
+    ? Promise.resolve(true)
+    : tracker("get_job", { id: job.id }).then(
+        ({ job: current }) => current.version !== job.version,
+        () => true,
+      );
 
 const applyBrief = (job, dryRun) =>
   [
@@ -54,7 +56,7 @@ export const runJob = (job, dryRun) =>
     const { result, settled } = yield* runAgent(
       `job-${job.id}`,
       { project: PROJECT, title: `${job.company}: ${job.title}`.slice(0, 80), brief: applyBrief(job, dryRun), returns: Outcome, runtimeMode: "full-access", timeout: "40 minutes" },
-      { worked: () => jobWorked(job), thread },
+      { worked: jobWorked(job, dryRun), thread },
     );
     if (result.thread && result.thread.threadId !== thread?.threadId && (settled || !thread)) {
       yield* step.try(

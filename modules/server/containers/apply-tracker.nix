@@ -62,10 +62,6 @@ in
       API_SOCKET = applyTrackerSocket;
       WEB_PORT = "8791";
     };
-    # NOTE: the dashboard on this port can queue, requeue and close jobs without authentication, so expose it only through an Access-protected route.
-    traefik = {
-      name = "apply";
-      port = 8791;
-    };
+    # NOTE: the dashboard on port 8791 can queue, requeue and close jobs without authentication, so publish it only through an Access-protected Cloudflare Tunnel route to http://apply-tracker:8791.
   };
 }

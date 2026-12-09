@@ -5,6 +5,7 @@ let
     {
       name,
       port,
+      image ? "lscr.io/linuxserver/${name}:latest",
       dataAccess ? "rw",
       environment ? { },
       environmentFiles ? [ ],
@@ -14,8 +15,7 @@ let
       systemd.tmpfiles.rules = [ "d ${lab.appdata}/${name} 0755 root root -" ];
 
       virtualisation.oci-containers.containers.${name} = lab.mkContainer {
-        image = "lscr.io/linuxserver/${name}:latest";
-        inherit ports environmentFiles;
+        inherit image ports environmentFiles;
         volumes = [
           "${lab.appdata}/${name}:/config:rw"
         ]
@@ -65,8 +65,9 @@ in
         environmentFiles = [ "${lab.secrets}/sonarr.env" ];
       }
       {
-        name = "lidarr";
-        port = 8686;
+        name = "chaptarr";
+        port = 8789;
+        image = "chaptarr/chaptarr:latest";
       }
     ]
     ++ [

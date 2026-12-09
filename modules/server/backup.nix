@@ -17,7 +17,6 @@ let
     "jellyfin/data/jellyfin.db"
     "radarr/radarr.db"
     "sonarr/sonarr.db"
-    "lidarr/lidarr.db"
     "prowlarr/prowlarr.db"
   ];
 in

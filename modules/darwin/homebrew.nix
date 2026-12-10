@@ -31,19 +31,16 @@
     # GUI applications
     casks = [
       "microsoft-edge"
-      "microsoft-teams"
       "microsoft-onenote"
       "microsoft-word"
       "microsoft-excel"
       "microsoft-powerpoint"
-      "zoom"
       "google-drive"
       "obsidian"
       "telegram"
       "karabiner-elements"
       "yaak"
       "vlc"
-      "stremio"
       "tailscale-app"
     ];
   };

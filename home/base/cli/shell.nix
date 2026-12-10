@@ -20,6 +20,10 @@
         bindkey '^X' edit-command-line
         autoload -Uz edit-command-line
         zle -N edit-command-line
+
+        if [[ -z "$TMUX" && "$TERM_PROGRAM" == ghostty && -t 1 ]]; then
+          exec tmux new-session -A -s main -c ~
+        fi
       '';
 
       defaultKeymap = "viins";

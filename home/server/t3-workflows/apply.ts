@@ -1,5 +1,5 @@
 import { waitForBrowser } from "./apply/browser.ts";
-import { MAX_JOBS_PER_RUN, PARALLEL_AGENTS, PROJECT } from "./apply/config.ts";
+import { MAX_JOBS_PER_RUN, PROJECT } from "./apply/config.ts";
 import { runAgent, task } from "./apply/agents.ts";
 import { Job, runJob } from "./apply/jobs.ts";
 import { MailResult, Message, mailBrief, scanMail } from "./apply/mail.ts";
@@ -82,10 +82,7 @@ workflow(
     if (queue.length === 0) return yield* skip(payload.jobId === undefined ? "no job could be claimed" : "the requested job is not queued");
     yield* title(`Apply ${stamp}: ${queue.length} jobs`);
 
-    const results = yield* Effect.all(
-      queue.map((job) => runJob(job, payload.dryRun === true)),
-      { concurrency: PARALLEL_AGENTS },
-    );
+    const results = yield* Effect.forEach(queue, (job) => runJob(job, payload.dryRun === true));
     const failed = results.filter(Boolean).length;
     if (failed === results.length) return yield* stop(`all ${failed} agents failed`);
     return { jobs: queue.length, failed };

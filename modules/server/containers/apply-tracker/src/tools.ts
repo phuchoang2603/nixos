@@ -22,6 +22,7 @@ import {
   setExecution,
   setJobDescription,
   setPreferences,
+  saveAnswer,
   setProfile,
   statusReport,
 } from "./queries.ts";
@@ -130,6 +131,11 @@ export const tools: Record<string, Tool> = {
     },
   ),
   set_profile: tool("Store the private applicant profile. Never include credentials.", object({ profile: record }), (db, { profile }) => setProfile(db, profile)),
+  save_answer: tool(
+    "Remember Felix's answer to a recurring application question so later forms reuse it. Stored under saved_answers in the profile; question is the generic wording, not the employer's.",
+    object({ question: text(300), answer: text(2000) }),
+    (db, input) => saveAnswer(db, input),
+  ),
   set_preferences: tool(
     "Update discovery filters. They only prefilter candidates; the agent still screens eligibility and US location.",
     object({

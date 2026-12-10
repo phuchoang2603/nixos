@@ -161,6 +161,13 @@ export function setProfile(db: Database, profile: Record<string, unknown>) {
   return { saved: true };
 }
 
+export function saveAnswer(db: Database, input: { question: string; answer: string }) {
+  const row = db.query("SELECT data FROM profile WHERE id = 1").get() as { data: string } | null;
+  const profile = row ? (JSON.parse(row.data) as Record<string, unknown>) : {};
+  const saved = { ...((profile.saved_answers as Record<string, string> | undefined) ?? {}), [input.question.trim()]: input.answer.trim() };
+  return setProfile(db, { ...profile, saved_answers: saved });
+}
+
 export function setPreferences(db: Database, preferences: Preferences) {
   db.query("UPDATE settings SET preferences = ? WHERE id = 1").run(JSON.stringify(preferences));
   db.query("DELETE FROM meta WHERE key = 'feed-etag'").run();

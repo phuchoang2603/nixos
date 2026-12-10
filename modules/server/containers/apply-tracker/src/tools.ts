@@ -26,6 +26,7 @@ import {
   setProfile,
   statusReport,
 } from "./queries.ts";
+import { ingestMail } from "./mail.ts";
 import { flag, integer, list, object, optional, record, text } from "./schema.ts";
 import type { Parser } from "./schema.ts";
 
@@ -49,7 +50,7 @@ const none = object({});
 
 export const tools: Record<string, Tool> = {
   claim_jobs: tool(
-    "Lease the next New jobs to work on, screened and oldest first. A lease lasts 90 minutes and counts one attempt; a job is parked after 3. Pass id to lease one specific New job without counting an attempt. Returns stalePostedAt when the listing is over 24 hours old. Returns nothing while execution is paused.",
+    "Lease the next New jobs to work on, screened and oldest first. A lease lasts 90 minutes and counts one attempt; a job is parked after 3. Pass id to lease one specific New job without counting an attempt. Closes listings posted over 24 hours ago unless the employer is a big one. Returns nothing while execution is paused.",
     object({ limit: optional(integer(1, 10)), id: optional(id) }),
     (db, { limit, id }) => claimJobs(db, { limit: limit ?? 1, id }),
   ),
@@ -103,6 +104,13 @@ export const tools: Record<string, Tool> = {
     object({ messageIds: list(text(100), 200) }),
     (db, { messageIds }) => knownEmails(db, messageIds),
   ),
+  ingest_mail: tool(
+    "Link new Gmail messages to the single submitted job they are about and move it on: a rejection closes it, an assessment or interview invite moves it to OA / Interview, a confirmation is only linked. Unmatched or ambiguous messages are skipped.",
+    object({
+      messages: list(object({ messageId: text(100), from: text(300), subject: text(300), date: text(100), snippet: text(1000) }), 200),
+    }),
+    (db, { messages }) => ingestMail(db, messages),
+  ),
   link_thread: tool(
     "Record the T3 thread where an agent worked on a job.",
     object({ id, url: text() }),
@@ -137,12 +145,13 @@ export const tools: Record<string, Tool> = {
     (db, input) => saveAnswer(db, input),
   ),
   set_preferences: tool(
-    "Update discovery filters. They only prefilter candidates; the agent still screens eligibility and US location.",
+    "Update discovery filters and the big-employer list. Filters only prefilter candidates; the agent still screens eligibility and US location. A stale listing (posted over 24 hours ago) is closed at claim time unless its employer is in bigEmployers.",
     object({
       years: list(integer(2026, 2100), 5),
       excludedCompanies: list(text(100), 100),
       excludedTitles: list(text(100), 100),
       includedTitles: list(text(100), 100),
+      bigEmployers: list(text(100), 500),
     }),
     (db, input) => {
       if (!input.years.length) throw new Error("Choose at least one internship year.");

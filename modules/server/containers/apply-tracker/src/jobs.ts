@@ -8,6 +8,7 @@ import {
   STALE_SECONDS,
   boundedText,
   canonicalUrl,
+  hasPhrase,
   statuses,
   transitions,
 } from "./domain.ts";
@@ -22,23 +23,30 @@ const statusOf = (value: string): Status => {
 
 const isPasted = (row: JobRow) => row.eligibility_evidence?.startsWith(PASTED_PREFIX) === true;
 
-export function stalePostedAt(row: JobRow, now: number): string | null {
-  if (row.posted_at === null || row.posted_at >= now / 1000 - STALE_SECONDS) return null;
-  if (isPasted(row) || row.note.startsWith(KEEP_NOTE_PREFIX)) return null;
-  return new Date(row.posted_at * 1000).toISOString();
-}
+const isStale = (row: JobRow, now: number) =>
+  row.posted_at !== null && row.posted_at < now / 1000 - STALE_SECONDS && !isPasted(row) && !row.note.startsWith(KEEP_NOTE_PREFIX);
 
 export const CLAIMABLE = `status = 'New' AND source_active = 1 AND attempts < ${MAX_ATTEMPTS} AND (lease_until IS NULL OR lease_until < ?)`;
 
 export function claimJobs(db: Database, input: { limit: number; id?: string }, now = Date.now()) {
   return db.transaction(() => {
-    if (settings(db).paused) return [];
+    const { paused, preferences } = settings(db);
+    if (paused) return [];
     const manual = input.id !== undefined;
-    const rows = (
+    const candidates = (
       manual
         ? db.query("SELECT * FROM jobs WHERE id = ? AND status = 'New' AND (lease_until IS NULL OR lease_until < ?)").all(input.id!, now)
-        : db.query(`SELECT * FROM jobs WHERE ${CLAIMABLE} ORDER BY eligibility_evidence IS NULL, created_at, id LIMIT ?`).all(now, input.limit)
+        : db.query(`SELECT * FROM jobs WHERE ${CLAIMABLE} ORDER BY eligibility_evidence IS NULL, created_at, id`).all(now)
     ) as JobRow[];
+    const rows: JobRow[] = [];
+    for (const row of candidates) {
+      if (rows.length === input.limit) break;
+      if (!manual && isStale(row, now) && !preferences.bigEmployers.some((name) => hasPhrase(row.company, name))) {
+        closeStale(db, row, now);
+      } else {
+        rows.push(row);
+      }
+    }
     const lease = db.query(`UPDATE jobs SET lease_until = ?, attempts = attempts + ? WHERE id = ?`);
     return rows.map((row) => {
       lease.run(now + LEASE_MS, manual ? 0 : 1, row.id);
@@ -49,10 +57,15 @@ export function claimJobs(db: Database, input: { limit: number; id?: string }, n
         url: row.url,
         version: row.version,
         attempts: row.attempts + (manual ? 0 : 1),
-        stalePostedAt: stalePostedAt(row, now),
       };
     });
   })();
+}
+
+function closeStale(db: Database, row: JobRow, now: number) {
+  const note = "stale: not applied within a day";
+  change(db, row.id, { status: "Closed", note, lease_until: null }, now);
+  logEvent(db, row.id, "Closed", note, `Posted ${new Date(row.posted_at! * 1000).toISOString()}.`, now);
 }
 
 function markUncertain(db: Database, row: JobRow, note: string, now: number) {

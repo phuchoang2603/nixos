@@ -31,7 +31,7 @@ export type Column = string | number | null;
 
 export function settings(db: Database) {
   const row = db.query("SELECT paused, preferences FROM settings WHERE id = 1").get() as { paused: number; preferences: string };
-  return { paused: row.paused === 1, preferences: JSON.parse(row.preferences) as Preferences };
+  return { paused: row.paused === 1, preferences: { bigEmployers: [], ...JSON.parse(row.preferences) } as Preferences };
 }
 
 export function getJob(db: Database, id: string): JobRow {

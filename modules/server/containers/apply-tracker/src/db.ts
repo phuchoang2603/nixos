@@ -82,6 +82,7 @@ const DEFAULT_PREFERENCES = JSON.stringify({
   excludedCompanies: [],
   excludedTitles: [],
   includedTitles: [],
+  bigEmployers: [],
 });
 
 export function openDatabase(path: string): Database {

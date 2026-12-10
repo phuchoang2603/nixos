@@ -14,10 +14,9 @@ export const Job = Schema.Struct({
   url: Schema.String,
   version: Schema.Number,
   attempts: Schema.Number,
-  stalePostedAt: Schema.NullOr(Schema.String),
 });
 const Outcome = Schema.Struct({
-  outcome: Schema.Literals(["submitted", "closed", "needs_review", "uncertain", "skipped", "dry_run"]),
+  outcome: Schema.Literals(["submitted", "closed", "uncertain", "skipped", "dry_run"]),
   note: Schema.String,
 });
 const Thread = Schema.NullOr(Schema.Struct({ threadId: Schema.String }));
@@ -41,16 +40,34 @@ const jobWorked = (job, dryRun) => () =>
         () => true,
       );
 
+const GONE = new Set([404, 410]);
+
+const postingStatus = (url) =>
+  fetch(url, { headers: { "user-agent": "Mozilla/5.0" }, signal: AbortSignal.timeout(20000) }).then(
+    (response) => (GONE.has(response.status) ? response.status : null),
+    () => null,
+  );
+
+const closeIfGone = (job) => async () => {
+  const status = await postingStatus(job.url);
+  if (status === null) return false;
+  await tracker("update_job", { id: job.id, version: job.version, status: "Closed", note: `dead: posting returned HTTP ${status}`, evidence: `GET ${job.url} returned HTTP ${status}.` });
+  return true;
+};
+
 const applyBrief = (job, dryRun) =>
   [
     `Use the \`apply\` skill (read .agents/skills/apply/SKILL.md first) for exactly one job: ${job.id} (${job.company}, ${job.title}), tracker version ${job.version}.`,
-    ...(job.stalePostedAt ? [`The listing was posted on ${job.stalePostedAt}, more than 24 hours ago: apply the skill's stale rule.`] : []),
     ...(dryRun ? ["DRY RUN: screen and prepare, fill the application up to its review page and stop without submitting."] : []),
     "When you finish, submit your result with the outcome and a one-line note.",
   ].join("\n");
 
 export const runJob = (job, dryRun) =>
   Effect.gen(function* () {
+    if (!dryRun) {
+      const gone = yield* step.try(`alive-${job.id}`, { returns: Schema.Boolean }, task(closeIfGone(job)));
+      if (gone.outcome === "done" && gone.value) return false;
+    }
     const prior = yield* step.try(`thread-${job.id}`, { returns: Thread }, task(() => priorThread(job.id)));
     const thread = prior.outcome === "done" ? prior.value : null;
     const { result, settled } = yield* runAgent(

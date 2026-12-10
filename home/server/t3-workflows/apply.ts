@@ -1,8 +1,8 @@
 import { waitForBrowser } from "./apply/browser.ts";
-import { MAX_JOBS_PER_RUN, PROJECT } from "./apply/config.ts";
+import { PROJECT } from "./apply/config.ts";
 import { runAgent, task } from "./apply/agents.ts";
 import { Job, runJob } from "./apply/jobs.ts";
-import { MailResult, Message, mailBrief, scanMail } from "./apply/mail.ts";
+import { Ingested, Message, scanMail } from "./apply/mail.ts";
 import { exec } from "./apply/shell.ts";
 import { tracker } from "./apply/tracker.ts";
 import { syncVault } from "./apply/vault.ts";
@@ -14,7 +14,7 @@ const lastChecked = store.entry("mail/checked-at", Schema.Number);
 workflow(
   "apply",
   {
-    version: 26,
+    version: 27,
     payload: Schema.Struct({
       scheduledAt: Schema.String,
       dryRun: Schema.optional(Schema.Boolean),
@@ -59,12 +59,8 @@ workflow(
     yield* step.try("sources", { returns: Schema.String }, task(async () => (await exec("git", ["-C", PROJECT, "pull", "--ff-only"], { timeout: 120000 })).trim()));
 
     if (mail?.messages.length) {
-      const { result: sorted } = yield* runAgent(
-        "mail",
-        { project: PROJECT, title: `Mail: ${mail.messages.length} new`, brief: mailBrief(mail.messages), returns: MailResult, runtimeMode: "full-access", timeout: "30 minutes" },
-        {},
-      );
-      if (sorted.outcome === "failed") return yield* stop("mail agent failed; the same messages are checked again next run");
+      const ingested = yield* step.try("mail-ingest", { returns: Ingested }, task(() => tracker("ingest_mail", { messages: mail.messages })));
+      if (ingested.outcome === "failed") return yield* stop("mail ingest failed; the same messages are checked again next run");
     }
     if (markChecked) yield* markChecked;
 
@@ -74,17 +70,17 @@ workflow(
     const browser = yield* step("browser", { returns: Schema.Boolean }, task(waitForBrowser));
     if (!browser) return yield* stop("Shared Chrome did not become ready; applications remain queued");
 
-    const queue = yield* step(
+    const claimed = yield* step(
       "claim",
       { returns: Schema.Array(Job) },
-      task(() => tracker("claim_jobs", payload.jobId === undefined ? { limit: MAX_JOBS_PER_RUN } : { id: payload.jobId })),
+      task(() => tracker("claim_jobs", payload.jobId === undefined ? { limit: 1 } : { id: payload.jobId })),
     );
-    if (queue.length === 0) return yield* skip(payload.jobId === undefined ? "no job could be claimed" : "the requested job is not queued");
-    yield* title(`Apply ${stamp}: ${queue.length} jobs`);
+    const job = claimed[0];
+    if (!job) return yield* skip(payload.jobId === undefined ? "no job could be claimed" : "the requested job is not queued");
+    yield* title(`Apply ${stamp}: ${job.company}`);
 
-    const results = yield* Effect.forEach(queue, (job) => runJob(job, payload.dryRun === true));
-    const failed = results.filter(Boolean).length;
-    if (failed === results.length) return yield* stop(`all ${failed} agents failed`);
-    return { jobs: queue.length, failed };
+    const failed = yield* runJob(job, payload.dryRun === true);
+    if (failed) return yield* stop("the agent failed; the job stays queued");
+    return { job: job.id };
   }),
 );

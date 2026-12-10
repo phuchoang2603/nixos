@@ -22,6 +22,7 @@ export type Preferences = {
   excludedCompanies: string[];
   excludedTitles: string[];
   includedTitles: string[];
+  bigEmployers: string[];
 };
 
 export type Listing = {
@@ -59,7 +60,7 @@ export function canonicalUrl(value: string): string {
   return boundedText(url.toString(), "Application URL");
 }
 
-const hasPhrase = (text: string, phrase: string) => {
+export const hasPhrase = (text: string, phrase: string) => {
   const escaped = phrase.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(text);
 };

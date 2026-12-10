@@ -10,6 +10,7 @@ import {
   startApplication,
   updateJob,
 } from "./jobs.ts";
+import { ingestMail } from "./mail.ts";
 import { setExecution, statusReport } from "./queries.ts";
 import { getJob } from "./store.ts";
 
@@ -89,13 +90,14 @@ describe("claim_jobs", () => {
     expect(claimJobs(db, { limit: 1 }, NOW)).toHaveLength(0);
   });
 
-  test("flags a listing posted over 24 hours ago unless it was pasted", () => {
+  test("closes a listing posted over 24 hours ago unless it was pasted or its employer is big", () => {
     const old = discovered("a", NOW, { date_posted: NOW / 1000 - 48 * 3600 });
+    const big = discovered("b", NOW, { company_name: "Acme Global", date_posted: NOW / 1000 - 48 * 3600 });
     const pasted = addJob(db, { url: "https://jobs.example.com/pasted" }, NOW).job.id;
     db.query("UPDATE jobs SET posted_at = ? WHERE id = ?").run(NOW / 1000 - 48 * 3600, pasted);
-    const claimed = Object.fromEntries(claimJobs(db, { limit: 2 }, NOW + HOUR).map((job) => [job.id, job.stalePostedAt]));
-    expect(claimed[old]).not.toBeNull();
-    expect(claimed[pasted]).toBeNull();
+    db.query("UPDATE settings SET preferences = ? WHERE id = 1").run(JSON.stringify({ years: [2027], excludedCompanies: [], excludedTitles: [], includedTitles: [], bigEmployers: ["acme global"] }));
+    expect(claimJobs(db, { limit: 5 }, NOW + HOUR).map((job) => job.id).sort()).toEqual([big, pasted].sort());
+    expect(getJob(db, old).status).toBe("Closed");
   });
 });
 
@@ -198,5 +200,39 @@ describe("discovery refresh", () => {
     const job = getJob(db, id);
     expect(job.title).toBe("Platform Intern");
     expect(job.eligibility_evidence).toBeNull();
+  });
+});
+
+describe("ingest_mail", () => {
+  const submitted = (id: string, company: string, title = "Software Engineer Intern") => {
+    const jobId = discovered(id, NOW, { company_name: company, title });
+    db.query("UPDATE jobs SET status = 'Submitted' WHERE id = ?").run(jobId);
+    return jobId;
+  };
+  const mail = (messageId: string, from: string, subject: string, snippet = "") => ({ messageId, from, subject, date: new Date(NOW).toUTCString(), snippet });
+
+  test("a rejection closes the one matching submitted job", () => {
+    const id = submitted("a", "Acme");
+    submitted("b", "Other Corp");
+    expect(ingestMail(db, [mail("m1", "Acme Recruiting <jobs@acme.com>", "Your application", "Unfortunately we will not be moving forward.")], NOW)).toEqual({ linked: 1, changed: 1 });
+    expect(getJob(db, id).status).toBe("Closed");
+  });
+
+  test("an assessment invite moves a submitted job to OA / Interview", () => {
+    const id = submitted("a", "Acme");
+    ingestMail(db, [mail("m1", "no-reply@acme.com", "Acme online assessment invitation")], NOW);
+    expect(getJob(db, id).status).toBe("OA / Interview");
+  });
+
+  test("a confirmation is linked without changing the status", () => {
+    const id = submitted("a", "Acme");
+    expect(ingestMail(db, [mail("m1", "Acme <jobs@acme.com>", "Thank you for applying to Acme")], NOW)).toEqual({ linked: 1, changed: 0 });
+    expect(getJob(db, id).status).toBe("Submitted");
+  });
+
+  test("ambiguous or unrelated mail is skipped", () => {
+    submitted("a", "Acme", "Software Engineer Intern");
+    submitted("b", "Acme", "Software Engineer Intern II");
+    expect(ingestMail(db, [mail("m1", "Acme <jobs@acme.com>", "Thank you for applying to Acme"), mail("m2", "news@elsewhere.com", "Unfortunately the sale ended")], NOW)).toEqual({ linked: 0, changed: 0 });
   });
 });

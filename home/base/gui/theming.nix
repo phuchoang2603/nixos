@@ -34,11 +34,13 @@ in
       };
       sizes = {
         applications = 14;
-        terminal = 16;
+        terminal = if isDarwin then 12 else 16;
         desktop = 10;
         popups = 12;
       };
     };
+
+    opacity.terminal = 0.9;
 
     icons = lib.mkIf (!isDarwin) {
       enable = true;

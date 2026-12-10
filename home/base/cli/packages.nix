@@ -5,7 +5,6 @@
     # System
     coreutils-prefixed
     inetutils
-    vim
     wget
     curl
     _7zz
@@ -22,7 +21,6 @@
     imagemagick
     fastfetch
     btop
-    htop
     bitwarden-cli
 
     # Dev tools

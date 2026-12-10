@@ -27,7 +27,7 @@ in
 
         # Kitty-like cursor trail
         custom-shader = "${ghosttyCursorShaders}/cursor_tail.glsl";
-        custom-shader-animation = "always";
+        custom-shader-animation = true;
 
         # Keybind
         keybind = [

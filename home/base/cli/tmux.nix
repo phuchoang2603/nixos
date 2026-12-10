@@ -30,13 +30,6 @@
     # Focus events for better vim integration
     focusEvents = true;
 
-    # Plugins
-    plugins = with pkgs.tmuxPlugins; [
-      sensible
-      resurrect
-      continuum
-    ];
-
     extraConfig = ''
       # GENERAL SETTINGS
       set -g allow-passthrough on

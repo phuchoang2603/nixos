@@ -7,15 +7,6 @@
       enable = true;
 
       enableCompletion = true;
-      completionInit = ''
-        autoload -Uz compinit
-        # Only regenerate the dump file once a day, or if it doesn't exist
-        if [[ -n "''${ZDOTDIR:-''$HOME}/.zcompdump(#qN.m-1)" ]]; then
-          compinit -C
-        else
-          compinit
-        fi
-      '';
 
       initContent = ''
         # Custom keybindings
@@ -51,7 +42,6 @@
       };
 
       sessionVariables = {
-        TERM = "xterm-256color";
         KEYTIMEOUT = "1";
       };
 
@@ -89,15 +79,6 @@
           local file_stem="''${input_file%.*}"
           local output_file="''${file_stem}.png"
           magick "$input_file" "$output_file"
-        '';
-
-        tn = ''
-          local session_name="$(basename "$PWD")"
-          if tmux has-session -t "$session_name" 2>/dev/null; then
-            tmux attach -t "$session_name"
-          else
-            tmux new -s "$session_name"
-          fi
         '';
       };
     };

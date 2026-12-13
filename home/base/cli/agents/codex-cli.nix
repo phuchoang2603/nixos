@@ -10,13 +10,13 @@ let
   platforms = {
     x86_64-linux = {
       releasePlatform = "x86_64-unknown-linux-musl";
-      version = "0.177.3";
-      hash = "385ad23ba6e5c83fecd3dba8e01f03b1aa3f86d183e0828a0e7af8699f0db850";
+      version = "0.177.4";
+      hash = "5723c51c71532ed4b14f842a1378b1662ec893164613f639aa61a6bdb13248e9";
     };
     aarch64-darwin = {
       releasePlatform = "aarch64-apple-darwin";
-      version = "0.177.3";
-      hash = "5cd7fc4752b7f9043fcbbf006ebe3bc733c7171ee5cdbf116fd43df1949b9736";
+      version = "0.177.4";
+      hash = "3bde8796924a26ba7a424aca76c739634bad495517d605b712dbf0a1c565c32c";
     };
   };
 

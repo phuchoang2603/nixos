@@ -12,14 +12,14 @@ let
     x86_64-linux = {
       releasePlatform = "linux-x64";
       # renovate: depName=pingdotgg/t3code-linux-x64
-      version = "0.1.15";
-      hash = "ea80913cdfb6c823614cac110dc86b32dc7a9fb3369cedacea029ef08414e7a4";
+      version = "0.1.16";
+      hash = "f1ba7ef3a640126cfdffd328e2ddbc3d634aa251189889f10b2242a481d413ca";
     };
     aarch64-darwin = {
       releasePlatform = "darwin-arm64";
       # renovate: depName=pingdotgg/t3code-darwin-arm64
-      version = "0.1.15";
-      hash = "df287940e8c75b23f766bc77110351e1d4569ab9e9e62773cc4e3adbe1009d64";
+      version = "0.1.16";
+      hash = "a9cb55a39c98e7d135e966edccc222a08c7ddba23c950e6730a3e045efd714b1";
     };
   };
 

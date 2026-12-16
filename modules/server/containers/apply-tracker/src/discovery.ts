@@ -1,16 +1,12 @@
 import type { Database } from "bun:sqlite";
 import { canonicalUrl, matchListing, parseListing } from "./domain.ts";
 import { saveListing } from "./jobs.ts";
-import { settings } from "./store.ts";
+import { meta, setMeta, settings } from "./store.ts";
 
 const FEED_URL = "https://raw.githubusercontent.com/SimplifyJobs/Summer2027-Internships/dev/.github/scripts/listings.json";
 const BATCH = 50;
 
 let running = false;
-
-const meta = (db: Database, key: string) => (db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null)?.value ?? null;
-const setMeta = (db: Database, key: string, value: string) =>
-  db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, value);
 
 export async function discover(db: Database, force: boolean) {
   if (running) throw new Error("Discovery is already running.");

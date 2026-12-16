@@ -65,6 +65,9 @@ export const hasPhrase = (text: string, phrase: string) => {
   return new RegExp(`(^|[^a-z0-9])${escaped}([^a-z0-9]|$)`, "i").test(text);
 };
 
+export const staleListing = (postedAt: number | null, company: string, preferences: Preferences, now: number) =>
+  postedAt !== null && postedAt < now / 1000 - STALE_SECONDS && !preferences.bigEmployers.some((name) => hasPhrase(company, name));
+
 const usStates = new Set(
   "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY".split(" "),
 );

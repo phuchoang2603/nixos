@@ -1,6 +1,7 @@
 import { chmodSync, rmSync } from "node:fs";
 import { openDatabase } from "./db.ts";
 import { discover } from "./discovery.ts";
+import { discoverFirecrawl } from "./firecrawl-discovery.ts";
 import { tools } from "./tools.ts";
 import type { Tool } from "./tools.ts";
 
@@ -55,7 +56,10 @@ Bun.serve({
   },
 });
 
-const sweep = () => discover(db, false).catch((error: unknown) => console.error("discovery failed:", error instanceof Error ? error.message : error));
+const sweep = async () => {
+  await discover(db, false).catch((error: unknown) => console.error("discovery failed:", error instanceof Error ? error.message : error));
+  await discoverFirecrawl(db);
+};
 setTimeout(sweep, 5_000);
 setInterval(sweep, DISCOVERY_INTERVAL_MS);
 

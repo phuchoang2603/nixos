@@ -1,14 +1,14 @@
 import type { Database } from "bun:sqlite";
+import { atsPosting } from "./ats.ts";
 import {
   KEEP_NOTE_PREFIX,
   LEASE_MS,
   MAX_ATTEMPTS,
   PASTED_EVIDENCE,
   PASTED_PREFIX,
-  STALE_SECONDS,
   boundedText,
   canonicalUrl,
-  hasPhrase,
+  staleListing,
   statuses,
   transitions,
 } from "./domain.ts";
@@ -22,9 +22,6 @@ const statusOf = (value: string): Status => {
 };
 
 const isPasted = (row: JobRow) => row.eligibility_evidence?.startsWith(PASTED_PREFIX) === true;
-
-const isStale = (row: JobRow, now: number) =>
-  row.posted_at !== null && row.posted_at < now / 1000 - STALE_SECONDS && !isPasted(row) && !row.note.startsWith(KEEP_NOTE_PREFIX);
 
 export const CLAIMABLE = `status = 'New' AND source_active = 1 AND attempts < ${MAX_ATTEMPTS} AND (lease_until IS NULL OR lease_until < ?)`;
 
@@ -41,7 +38,7 @@ export function claimJobs(db: Database, input: { limit: number; id?: string }, n
     const rows: JobRow[] = [];
     for (const row of candidates) {
       if (rows.length === input.limit) break;
-      if (!manual && isStale(row, now) && !preferences.bigEmployers.some((name) => hasPhrase(row.company, name))) {
+      if (!manual && !isPasted(row) && !row.note.startsWith(KEEP_NOTE_PREFIX) && staleListing(row.posted_at, row.company, preferences, now)) {
         closeStale(db, row, now);
       } else {
         rows.push(row);
@@ -228,14 +225,19 @@ export function discardJob(db: Database, id: string, now = Date.now()) {
   return updateJob(db, { id, version: row.version, status: "Closed", note: "Removed from the dashboard.", evidence: "Removed by Felix from the dashboard." }, now);
 }
 
-export function saveListing(db: Database, listing: Listing, reason: string | null, now: number): "inserted" | "refreshed" | "skipped" {
+export function saveListing(db: Database, listing: Omit<Listing, "id"> & { id: string | null }, reason: string | null, now: number): "inserted" | "refreshed" | "skipped" {
   const url = canonicalUrl(listing.url);
-  const bySource = db.query("SELECT * FROM jobs WHERE source_id = ?").get(listing.id) as JobRow | null;
-  const byUrl = db.query("SELECT * FROM jobs WHERE url = ?").get(url) as JobRow | null;
+  const bySource = listing.id === null ? null : db.query("SELECT * FROM jobs WHERE source_id = ?").get(listing.id) as JobRow | null;
+  const exactUrl = db.query("SELECT * FROM jobs WHERE url = ?").get(url) as JobRow | null;
+  const atsUrl = bySource || exactUrl ? null : atsPosting(url)?.url;
+  const byUrl = exactUrl ?? (atsUrl && atsUrl !== url
+    ? db.query("SELECT * FROM jobs WHERE url = ? AND source_id IS NULL").get(atsUrl) as JobRow | null
+    : null);
   if (bySource && byUrl && bySource.id !== byUrl.id) {
     throw new Error("Conflicting source identity and application URL; reconcile before continuing discovery.");
   }
   const existing = bySource ?? byUrl;
+  if (existing && listing.id === null) return "skipped";
   const columns = {
     url,
     company: listing.company_name,

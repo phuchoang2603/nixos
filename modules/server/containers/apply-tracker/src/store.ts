@@ -29,6 +29,10 @@ export type JobRow = {
 
 export type Column = string | number | null;
 
+export const meta = (db: Database, key: string) => (db.query("SELECT value FROM meta WHERE key = ?").get(key) as { value: string } | null)?.value ?? null;
+export const setMeta = (db: Database, key: string, value: string) =>
+  db.query("INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value").run(key, value);
+
 export function settings(db: Database) {
   const row = db.query("SELECT paused, preferences FROM settings WHERE id = 1").get() as { paused: number; preferences: string };
   return { paused: row.paused === 1, preferences: { bigEmployers: [], ...JSON.parse(row.preferences) } as Preferences };

@@ -1,8 +1,9 @@
 import type { Database } from "bun:sqlite";
 import { boundedText, canonicalUrl, statuses } from "./domain.ts";
 import type { Preferences } from "./domain.ts";
+import { FIRECRAWL_DISCOVERY_KEY } from "./firecrawl-discovery.ts";
 import { CLAIMABLE } from "./jobs.ts";
-import { getJob, publicJob, settings } from "./store.ts";
+import { getJob, meta, publicJob, settings } from "./store.ts";
 import type { JobRow } from "./store.ts";
 
 type Email = { message_id: string; subject: string; sender: string; kind: string; received_at: number };
@@ -90,13 +91,15 @@ export function dashboard(db: Database) {
 }
 
 export function statusReport(db: Database) {
-  const last = db.query("SELECT value FROM meta WHERE key = 'discovery'").get() as { value: string } | null;
+  const last = meta(db, "discovery");
+  const firecrawl = meta(db, FIRECRAWL_DISCOVERY_KEY);
   const claimable = db.query(`SELECT count(*) AS count FROM jobs WHERE ${CLAIMABLE}`).get(Date.now()) as { count: number };
   return {
     ...settings(db),
     claimable: claimable.count,
     counts: db.query("SELECT status, count(*) AS count FROM jobs GROUP BY status ORDER BY status").all(),
-    discovery: last ? JSON.parse(last.value) : null,
+    discovery: last ? JSON.parse(last) : null,
+    firecrawlDiscovery: firecrawl ? JSON.parse(firecrawl) : null,
   };
 }
 
